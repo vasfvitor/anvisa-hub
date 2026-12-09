@@ -1,6 +1,7 @@
 // Contract with `anvisa-feeds`: its build writes `meta.json` at the site root, the latest crawl's meta
 // (same keys as snapshots/<day>.meta.json) plus totals. The file is newer than the hub's first deploy,
 // so a missing file is tolerated: the feeds card then shows the link without numbers.
+import { fetchJson } from "./fetch-json";
 import { fmtDate, fmtDateTime, fmtInt } from "./format";
 
 export interface FeedsMeta {
@@ -14,6 +15,8 @@ export interface FeedsMeta {
   subfilas_crawled: number;
   /** derived here: fewer subfilas answered than exist, so `rows` is not the whole queue */
   parcial: boolean;
+  /** one entry per subfila the crawl could not read; only the count is used here */
+  failed?: unknown[];
   /** subfilas with a feed */
   feeds?: number;
   first_snapshot?: string;
@@ -73,6 +76,10 @@ export interface CmedMeta {
   publicado_em: string;
   /** when the files were read, ISO 8601 with offset */
   fetched: string;
+  /** the last check of the files (also when they had not changed), ISO 8601 with offset; absent in older files */
+  verificado?: string;
+  /** the anvisa-api build the cmed/dados registration status came from (the portal's `situacao_build`) */
+  situacao_build?: string;
   /** presentations on the list */
   rows: number;
   substancias: number;
@@ -227,16 +234,14 @@ export const stampToDate = (stamp: string): string => `${stamp.slice(0, 4)}-${st
  * file exists but does not parse (the contract moved, and the build should say so).
  */
 export async function fetchFeedsMeta(url: string): Promise<FeedsMeta | null> {
-  const u = new URL(url);
-  u.searchParams.set("t", String(Date.now()));
-  let res: Response;
+  let raw: unknown;
   try {
-    res = await fetch(u, { cache: "no-store" });
-  } catch {
+    raw = await fetchJson(url);
+  } catch (e) {
+    if (e instanceof SyntaxError) throw e;
     return null;
   }
-  if (!res.ok) return null;
-  return parseFeedsMeta(await res.json());
+  return parseFeedsMeta(raw);
 }
 
 let forBuild: Promise<FeedsMeta | null> | undefined;

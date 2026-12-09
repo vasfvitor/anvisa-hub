@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { besideManifest, cargaStat, columnCount, parseManifest, tableStat } from "../src/lib/manifest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { besideManifest, cargaStat, columnCount, fetchManifest, parseManifest, tableStat } from "../src/lib/manifest";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/manifest.json", import.meta.url), "utf-8")) as unknown;
 const base = fixture as { tables: Record<string, unknown> };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("manifest", () => {
   it("keeps the tables the hub can use", () => {
@@ -60,5 +64,13 @@ describe("manifest", () => {
     expect(besideManifest("https://vasfvitor.github.io/anvisa-api/manifest.json", "dicionario.html")).toBe(
       "https://vasfvitor.github.io/anvisa-api/dicionario.html",
     );
+  });
+  it("fails the build with the message the RUNBOOK quotes when the manifest cannot be read", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 503 })));
+    await expect(fetchManifest("https://x.test/manifest.json")).rejects.toThrow(
+      "manifest: HTTP 503 at https://x.test/manifest.json",
+    );
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    await expect(fetchManifest("https://x.test/manifest.json")).rejects.toThrow(TypeError);
   });
 });

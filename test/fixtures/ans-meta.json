@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-08",
+  "eventos": 100,
+  "tipos": { "cancelamento": 3088, "registro": 4187, "direcao-tecnica": 118, "portabilidade": 137 },
+  "mais_recente": "2026-11-25",
+  "portabilidade_atualizada_em": "2026-02-24",
+  "operadoras": 1335,
+  "falhas": [
+    {
+      "dia": "2026-12-08",
+      "fonte": "IGR (reclamações por operadora)",
+      "motivo": "HTTP 503",
+      "desde": "2026-12-05",
+      "assunto": "reclamacoes",
+      "ultima_copia": "2026-12-01"
+    },
+    {
+      "dia": "2026-12-08",
+      "fonte": "penalidades",
+      "motivo": "erro 28 do curl",
+      "desde": "2026-12-08",
+      "assunto": null
+    }
+  ],
+  "cadop_last_modified": "2026-12-08T10:00:04Z"
+}
