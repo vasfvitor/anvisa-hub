@@ -66,5 +66,6 @@ PUBLIC_FEEDS_META_URL=http://localhost:8000/meta.json pnpm build
 
 ## Licence
 
-MIT for the code. The data is ANVISA's, reproduced without alteration; the site has no link with ANVISA and
-does not replace the official consulta.
+MIT for the code. The data is ANVISA's: the numbers on these pages are read at build time from the
+anvisa-api manifest (ANVISA's CSVs converted to Parquet there) and the anvisa-feeds `meta.json`. The site
+has no link with ANVISA and does not replace the official consulta.
