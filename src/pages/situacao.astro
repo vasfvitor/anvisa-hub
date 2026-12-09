@@ -1,0 +1,326 @@
+---
+// The status page of the six health repos: the open alarm issues, each source against its limit, what the portal and
+// contém carry against what their producers published, and each workflow's last result. Everything comes from
+// src/lib/situacao.ts, read once per build; a source that could not be read keeps its card, which says so.
+// `data-dado` marks text that is not ours (issue titles, table names and titles, ANS source names, workflow names,
+// error codes), as on the home (see index.astro).
+import Relato from "../components/Relato.astro";
+import Base from "../layouts/Base.astro";
+import { GITHUB_OWNER, LIMITES, MANIFEST_URL } from "../lib/config";
+import { PARADA_HORAS } from "../lib/feeds";
+import { fmtDate, fmtInt } from "../lib/format";
+import { RUNS_POR_PAGINA } from "../lib/github";
+import { alarmesNaoLidos, situacaoForBuild } from "../lib/situacao";
+
+const s = await situacaoForBuild();
+const title = "Situação das fontes";
+const description =
+  "Alarmes abertos, a idade de cada fonte contra o seu limite, o que o portal e o contém carregam e o último resultado de cada workflow dos seis repositórios, na data em que a página foi gerada.";
+const site = Astro.site!.href;
+const structured = [
+  {
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Início", item: site },
+      { "@type": "ListItem", position: 2, name: "Situação" },
+    ],
+  },
+];
+const buscaAlertas = `https://github.com/search?q=user%3A${GITHUB_OWNER}+label%3Aalerta+is%3Aopen&type=issues`;
+const repos = s.workflows.length;
+const limiteTexto = (l: number | null | undefined): string =>
+  typeof l === "number" ? `${fmtInt(l)} dias` : l === null ? "nenhum" : "não publicado";
+---
+
+<Base title={title} description={description} structured={structured}>
+  <h1>{title}</h1>
+  <p class="lead">{s.geradaEm}</p>
+
+  <h2>Alarmes abertos</h2>
+  {s.alarmes.abertos.length > 0 ? (
+    <ul class="mov alarmes">
+      {s.alarmes.abertos.map((a) => (
+        <li>
+          <span class="t">
+            <a href={a.url} data-dado>
+              {a.titulo}
+            </a>
+            <small>
+              {a.repo} #{a.numero}, aberto em {a.abertoEm}
+            </small>
+          </span>
+        </li>
+      ))}
+    </ul>
+  ) : s.alarmes.naoLidos.length < repos ? (
+    <p>Nenhum alarme aberto nos repositórios lidos quando esta página foi gerada.</p>
+  ) : null}
+  {alarmesNaoLidos(s.alarmes).map((frase) => (
+    <p class="nivel-alerta">{frase}</p>
+  ))}
+  <p class="nota">
+    Alarmes são as issues com o label <code>alerta</code> dos seis repositórios, abertas e fechadas pelos próprios
+    workflows. A lista do momento em que você lê está na{" "}
+    <a href={buscaAlertas}>busca de issues de alerta abertas no GitHub</a>.
+  </p>
+
+  <h2>Fontes</h2>
+  <section class="sit-grade" aria-label="Fontes">
+    <article class="sit largo" id="tabelas">
+      <h3>Tabelas da ANVISA (anvisa-api)</h3>
+      <p class="fontes">
+        Lido de <a href={MANIFEST_URL}>manifest.json do anvisa-api</a>, build de {s.tabelas.build}, identificador{" "}
+        <code>{s.tabelas.buildId}</code>.
+      </p>
+      {s.tabelas.grupos.map((g) => (
+        <>
+          <h4 class={`nivel-${g.estado === "acima" ? "alerta" : g.estado === "dentro" ? "ok" : "neutro"}`}>
+            {g.titulo}: {fmtInt(g.tabelas.length)}
+          </h4>
+          <p class="nota">{g.nota}</p>
+          <div class="rola">
+            <table class="lista">
+              <thead>
+                <tr>
+                  <th>Tabela</th>
+                  <th class="n">Arquivo da ANVISA</th>
+                  <th class="n">Carga da ANVISA</th>
+                  <th class="n">Dias sem mudar</th>
+                  <th class="n">Limite</th>
+                </tr>
+              </thead>
+              <tbody>
+                {g.tabelas.map((t) => (
+                  <tr>
+                    <td>
+                      <span data-dado>{t.nome}</span>
+                      {t.titulo && <small data-dado>{t.titulo}</small>}
+                      {t.falha && (
+                        <small class="nivel-alerta">
+                          O download falhou neste build e a tabela é a do build anterior. Erro registrado:{" "}
+                          <code data-dado>{t.falha}</code>
+                        </small>
+                      )}
+                    </td>
+                    <td class="n">{t.arquivo ?? "sem data no manifest"}</td>
+                    <td class="n">{t.carga ?? "sem data no arquivo"}</td>
+                    <td class="n">{t.dias === null ? "não medido" : fmtInt(t.dias)}</td>
+                    <td class="n">{limiteTexto(t.limite)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ))}
+      {s.tabelas.derivadas.length > 0 && (
+        <>
+          <h4>Tabelas calculadas pelo anvisa-api: {fmtInt(s.tabelas.derivadas.length)}</h4>
+          <p class="nota">Não têm arquivo próprio na ANVISA; a idade delas é a das tabelas de que vêm.</p>
+          <ul class="derivadas">
+            {s.tabelas.derivadas.map((d) => (
+              <li>
+                <span data-dado>{d.nome}</span>, de <span data-dado>{d.fontes.join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </article>
+
+    {s.cartoes.map((c) => (
+      <article class="sit" id={c.id}>
+        <h3>{c.titulo}</h3>
+        <p class="fontes">
+          Lido de{" "}
+          {c.fontes.map((f, i) => (
+            <>
+              {i > 0 && (i === c.fontes.length - 1 ? " e " : ", ")}
+              <a href={f.href}>{f.texto}</a>
+            </>
+          ))}
+          .
+        </p>
+        <ul class="linhas">
+          {c.linhas.map((l) => (
+            <li class={`nivel-${l.nivel}`}>
+              {l.dado && (
+                <>
+                  <span data-dado>{l.dado}</span>:{" "}
+                </>
+              )}
+              {l.texto}
+              {l.codigo && (
+                <>
+                  {" "}
+                  <code data-dado>{l.codigo}</code>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </article>
+    ))}
+  </section>
+
+  <h2>Workflows</h2>
+  <p class="nota">
+    O último run terminado de cada workflow, entre os {fmtInt(RUNS_POR_PAGINA)} mais recentes de cada repositório. Um
+    run que ainda não terminou é dito à parte e não conta como resultado.
+  </p>
+  <div class="rola">
+    <table class="lista workflows">
+      <thead>
+        <tr>
+          <th>Workflow</th>
+          <th>Último resultado</th>
+          <th class="n">Início do run</th>
+        </tr>
+      </thead>
+      {s.workflows.map((r) => (
+        <tbody>
+          <tr>
+            <th colspan="3" scope="colgroup">
+              <a href={r.actions}>{r.repo}</a>
+            </th>
+          </tr>
+          {r.falha ? (
+            <tr>
+              <td colspan="3" class="nivel-alerta">
+                {r.falha}
+              </td>
+            </tr>
+          ) : (
+            r.linhas.map((l) => (
+              <tr>
+                <td>
+                  {l.rotulo}
+                  <small>
+                    {l.nome && <span data-dado>{l.nome}</span>}
+                    {l.nome && ", "}
+                    <code data-dado>{l.arquivo}</code>
+                  </small>
+                </td>
+                <td class={`nivel-${l.nivel}`}>
+                  {l.url ? <a href={l.url}>{l.resultado}</a> : l.resultado}
+                  {l.andamento && <small>{l.andamento}</small>}
+                </td>
+                <td class="n">{l.data ?? "—"}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      ))}
+    </table>
+  </div>
+
+  <h2>Limites</h2>
+  <ul class="limites">
+    <li>
+      <strong>Coleta das filas parada:</strong> mais de {PARADA_HORAS} horas entre o fim da última coleta do
+      anvisa-feeds e a geração desta página. O número é <a href={LIMITES.coleta.url}>{LIMITES.coleta.onde}</a>.
+    </li>
+    <li>
+      <strong>Tabelas da ANVISA e lista da CMED:</strong> os dias que o arquivo da ANVISA pode ficar sem mudar, o{" "}
+      <a href={LIMITES.tabelas.url}>{LIMITES.tabelas.onde}</a>. A idade é o número de dias inteiros desde o
+      Last-Modified mais recente dos arquivos da tabela, a mesma conta do alarme do anvisa-api; a da lista da CMED conta
+      da data do arquivo que o anvisa-feeds leu, com o limite da tabela cmed. Passa do limite com mais dias que ele.
+    </li>
+    <li>
+      <strong>Cadastro de operadoras da ANS (CADOP):</strong> mais de {LIMITES.cadop.dias} dias sem mudar o
+      Last-Modified, o limite do alarme do ans-feeds (<a href={LIMITES.cadop.url}>{LIMITES.cadop.onde}</a>, conferido em{" "}
+      {fmtDate(LIMITES.cadop.conferido)}).
+    </li>
+    <li>
+      <strong>Atraso do portal:</strong> mais de {LIMITES.portal.dias} dias entre os dados da ANS que o portal carrega e
+      os que o ans-feeds publicou, o limite do alarme do ans-feeds (
+      <a href={LIMITES.portal.url}>{LIMITES.portal.onde}</a>, conferido em {fmtDate(LIMITES.portal.conferido)}). O
+      alarme compara com a data que os dados tinham antes do run dele; esta página, com o meta.json lido quando foi
+      gerada.
+    </li>
+  </ul>
+
+  <Relato class="nota" titulo={title} />
+</Base>
+
+<style>
+  .sit-grade {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 16px;
+  }
+  .sit {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .sit.largo {
+    grid-column: 1 / -1;
+  }
+  .sit h4 {
+    margin: 1.25rem 0 0.25rem;
+    font-size: 0.95rem;
+  }
+  .sit .fontes {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin: 0 0 0.75rem;
+  }
+  .sit table.lista {
+    box-shadow: none;
+  }
+  td small,
+  .alarmes small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  ul.linhas,
+  ul.limites,
+  ul.derivadas {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  ul.linhas li {
+    padding: 8px 0 8px 12px;
+    border-top: 1px solid var(--line);
+    border-left: 3px solid transparent;
+    font-size: 0.95rem;
+  }
+  ul.derivadas li {
+    font-size: 0.9rem;
+    padding: 2px 0;
+  }
+  ul.limites li {
+    max-width: 48rem;
+    margin: 0 0 0.75rem;
+  }
+  .linhas .nivel-alerta,
+  h4.nivel-alerta {
+    border-left-color: var(--down);
+  }
+  .linhas .nivel-ok {
+    border-left-color: var(--up);
+  }
+  .nivel-alerta {
+    color: var(--down);
+  }
+  td.nivel-ok,
+  h4.nivel-ok {
+    color: var(--up);
+  }
+  table.workflows tbody th {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.95rem;
+    color: var(--fg);
+    background: var(--accent-soft);
+  }
+  code {
+    font-size: 0.85em;
+  }
+</style>

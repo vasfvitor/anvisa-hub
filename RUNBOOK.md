@@ -31,7 +31,11 @@ ANVISA, dados abertos ──> anvisa-api ──> contém (build e busca ao vivo)
 ANVISA, API da fila + CMED ──> anvisa-feeds ──> portal (remédios)
                                             └─> hub
 ANS ──> ans-feeds ──> portal (planos)
+                  └─> hub (página de situação)
 ```
+
+A página de situação do hub (`/situacao/`) também lê o `build.json` do portal e o do contém, e a API do GitHub
+(os runs e as issues de alerta abertas dos seis repos). Nenhuma dessas leituras derruba o build do hub.
 
 Cada produtor publica no seu horário, e cada consumidor reconstrói no seu, por cron. Um repo não dispara o
 outro. Por isso, um problema num produtor costuma aparecer vermelho também nos consumidores.
@@ -60,6 +64,9 @@ Alarmes que aparecem num repo por causa de outro:
 ## Rotina
 
 - **Toda semana, uns 5 minutos.**
+  - Abrir a [página de situação](https://anvisa.abelhaninja.de/situacao/): alarmes abertos, a idade de cada
+    fonte contra o limite dela, o que o portal e o contém carregam e o último resultado de cada workflow. Ela é
+    da hora em que foi gerada, escrita no topo; ver [Página de situação](#página-de-situação).
   - Ver as [issues de alerta abertas](https://github.com/search?q=user%3Avasfvitor+label%3Aalerta+is%3Aopen&type=issues) nos seis repos. Cada uma linka para a entrada do
     RUNBOOK. A primeira esperada, em novembro de 2026, é "ANVISA parada", com os oito arquivos sem
     atualizar desde 13/10/2026.
@@ -176,17 +183,73 @@ workflows do repo.
 ## anvisa-hub
 
 O `Publish site` roda em push no `main`, à mão, e três vezes por dia (09:30, 22:30 e 01:30 UTC). Nos
-horários fixos, o job `verify` (`scripts/verify.sh`) compara o `build_id` do manifest do anvisa-api e a data
-do `meta.json` do anvisa-feeds com `/build.json` do site. Publica quando um deles mudou. Publica também uma
-vez quando a última coleta do anvisa-feeds terminou há mais de 36 horas e o `/build.json` ainda não tem
-`"coleta_parada": true`: é esse build que faz o início dizer que a coleta está parada. O log diz
-`the anvisa-feeds crawl stopped (last one finished <data>); publishing so the site says so`. Fora isso,
-não publica. Se não conseguir ler algum dos dois, não publica e deixa um aviso amarelo (ver
+horários fixos, o job `verify` primeiro lê a API do GitHub com curl (passo
+`Read the GitHub API for the status page`, `scripts/github-data.sh`: o token fica só nesse passo, e o build lê o
+arquivo que ele escreve), depois gera o site uma vez (passo `Build, for the status page's situacao`) e
+depois o `scripts/verify.sh` compara o `build_id` do manifest do anvisa-api e a data do `meta.json` do
+anvisa-feeds com `/build.json` do site. Publica quando um deles mudou. Publica também uma vez quando a última
+coleta do anvisa-feeds terminou há mais de 36 horas e o `/build.json` ainda não tem `"coleta_parada": true`:
+é esse build que faz o início dizer que a coleta está parada. O log diz
+`the anvisa-feeds crawl stopped (last one finished <data>); publishing so the site says so`. Publica ainda
+quando a página de situação mudaria. O `situacao` do `/build.json` tem uma parte por fonte (`alarmes`,
+`workflows`, `tabelas`, `feeds`, `ans`, `portal`, `contem`), nula quando aquele build não conseguiu ler a
+fonte. Publica quando uma parte lida nos dois, no publicado e no build que o `verify` acabou de gerar, é
+diferente (um alarme abriu ou fechou, um workflow mudou de resultado, uma fonte mudou de data, um limite foi
+passado). O log diz `the status page changed (<partes>); publishing`. Uma parte nula de um dos lados não conta:
+o GitHub, o ans-feeds, o portal ou o contém fora do ar não publicam. Um run verde novo, sozinho, não publica, e
+os workflows do próprio hub (`Publish site`, `keepalive`) ficam fora da conta, embora apareçam na página. Um
+`/build.json` publicado ainda sem `situacao` publica uma vez:
+`the published /build.json has no situacao yet; publishing once`. Fora isso, não publica, e o log diz
+`unchanged: build <id>, feeds <data> and the status page are current`, seguido de
+`(not compared, unreadable on one side: <partes>)` quando alguma parte ficou de fora. Se não conseguir ler o manifest ou o
+`meta.json` do feeds, não publica e deixa um aviso amarelo (ver
 [Fonte não abriu no verify](#fonte-não-abriu-no-verify)). Se quem não abre é o `/build.json` do próprio
-site, publica.
+site, publica. Se o build do `verify` falhou, publica (ver [Build do verify falhou](#build-do-verify-falhou)).
 
 O manifest é obrigatório. O `meta.json` do feeds é opcional. Em qualquer falha do build, **o site anterior
 continua no ar**.
+
+### Página de situação
+
+`https://anvisa.abelhaninja.de/situacao/` é a página de status dos seis repos. O início do hub tem uma linha
+com o número de alarmes abertos e o link para ela.
+
+- **O que mostra:** os alarmes abertos (issues com o label `alerta` dos seis repos); as tabelas do anvisa-api
+  agrupadas pelo limite (acima, dentro, sem limite, limite ainda não publicado), com a data do arquivo da
+  ANVISA, a carga, os dias sem mudar e o limite; a coleta das filas e a lista da CMED do anvisa-feeds; os dados
+  da ANS (data, o CADOP contra 7 dias, cada fonte que falhou com o dia em que começou e a cópia usada); o que o
+  portal e o contém carregam contra o que o produtor publicou (o portal contra 2 dias de atraso); o último
+  resultado de cada workflow, com link para o run.
+- **De quando é:** da hora escrita no topo ("Situação em … quando esta página foi gerada"). Ela é gerada a
+  cada publicação do hub, e os horários fixos publicam quando o que ela diz mudou. Para o momento exato, a
+  [busca de issues de alerta](https://github.com/search?q=user%3Avasfvitor+label%3Aalerta+is%3Aopen&type=issues)
+  e a aba Actions de cada repo.
+- **Os limites** e de onde vem cada um estão no fim da própria página. Os das tabelas e da CMED são o
+  `max_age_days` do manifest do anvisa-api; enquanto o manifest não traz a chave, as tabelas ficam em "Limite
+  ainda não publicado". Os da ANS (7 e 2 dias) são cópia do `feeds.yml` do ans-feeds, em `LIMITES` do
+  `src/lib/config.ts`: se mudarem lá, mudar aqui.
+- **"Não foi possível ler … nesta publicação":** aquela fonte não abriu, ou não veio no formato esperado,
+  durante o build; o motivo vem depois dos dois-pontos (`não respondeu`, `respondeu HTTP 404`,
+  `a resposta não é JSON`, ou a mensagem do contrato, como `ans meta: schema_version 2`). O build não falha por
+  isso; a próxima publicação tenta de novo. No CI, os dados do GitHub vêm do passo
+  `Read the GitHub API for the status page`, cujo log tem uma linha por repo
+  (`<repo>: runs ok, alarm issues respondeu HTTP 403`); um token recusado é tentado de novo sem ele. Se o motivo
+  for `respondeu HTTP 403` em todos os repos, o limite da API acabou; esperar uma hora. Se for
+  `o arquivo com os dados do GitHub não pôde ser lido`, o passo não escreveu o arquivo: ver o log dele. Se for uma mensagem de contrato, pedir
+  ajuda: a correção vai em `src/lib/ans.ts`, `consumidores.ts` ou `github.ts`.
+- **"Nenhum run terminado entre os 100 mais recentes do repositório":** o workflow não rodou nos últimos 100
+  runs daquele repo (a sonda manual da CMED, por exemplo). Não é erro.
+
+### Build do verify falhou
+
+- **Onde aparece:** job `verify`, passo `Build, for the status page's situacao`, marcado em vermelho, com o job
+  verde (o passo tem `continue-on-error`).
+- **Mensagem do verify:**
+  `could not read situacao from this run's build (dist/build.json); publishing, so the build runs again and its log says why`.
+- **O que quer dizer:** o build de um horário fixo falhou depois de o manifest e o `meta.json` do feeds abrirem.
+  O `verify` publica para que o job `publish` gere de novo: se falhar lá também, o run fica vermelho e o log do
+  passo Build diz o motivo (ver as entradas abaixo). O site anterior continua no ar.
+- **Agir ou esperar:** ler o erro no passo Build do `publish` e procurar a entrada aqui.
 
 ### anvisa-api fora do ar
 
@@ -221,7 +284,9 @@ continua no ar**.
     `feeds meta: no date`, `feeds meta: no <campo>`, `feeds meta: bad cmed`,
     `feeds meta: cmed without <campo>`, `feeds meta: bad cmed destaques <lista>`,
     `feeds meta: bad novidades`, `feeds meta: bad novidades filas`.
-- **O que quer dizer:** o anvisa-api ou o anvisa-feeds mudou o formato de um arquivo que o hub lê.
+- **O que quer dizer:** o anvisa-api ou o anvisa-feeds mudou o formato de um arquivo que o hub lê. O
+  `meta.json` do ans-feeds, os `build.json` do portal e do contém e a API do GitHub não entram aqui: um formato
+  novo neles não derruba o build, e a [página de situação](#página-de-situação) diz o que não leu.
 - **O site foi afetado?** Não. O site anterior continua, mas não atualiza.
 - **Agir ou esperar:** pedir ajuda. A correção vai em `src/lib/manifest.ts` ou `src/lib/feeds.ts` e nas
   fixtures de `test/fixtures/`.
@@ -272,10 +337,12 @@ dos dados (fase 5 do plano de manutenção).
 - **"dados de" esconde as tabelas paradas.** O número no topo é a data da tabela mais nova. Com oito
   tabelas paradas desde 13/10/2026, ele mostra uma data recente. A página `/dados/` tem a data de cada
   tabela.
-- **`falhas` ignorado.** Uma tabela que o anvisa-api manteve do build anterior aparece como se estivesse
-  em dia.
+- **`falhas` ignorado no início e em `/dados/`.** Uma tabela que o anvisa-api manteve do build anterior
+  aparece ali como se estivesse em dia. A página de situação diz qual é, com o erro do download.
 - **Feeds fora do ar publica cards vazios num push.** Num push ou num "Run workflow", se o `meta.json`
   do anvisa-feeds não abrir, o hub publica assim mesmo, com "Resumo ainda não publicado.", "Sem resumo
   neste build." e afins. Nos horários fixos isso não acontece mais, porque o `verify` não publica.
-- **Ninguém vigia se o hub e o contém estão em dia.** Se o cron deles parar, nenhum outro workflow fica
-  vermelho. O portal tem esse alarme (no ans-feeds); estes dois, não.
+- **Nenhum alarme vigia se o hub e o contém estão em dia.** Se o cron deles parar, nenhum outro workflow
+  fica vermelho. O portal tem esse alarme (no ans-feeds); estes dois, não. A página de situação mostra o
+  último run de cada um e se o contém está com o build do manifest, mas ela mesma é do hub: se o cron do hub
+  parar, ela para junto, com a data no topo.

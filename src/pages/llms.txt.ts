@@ -15,9 +15,14 @@ import {
 import { agoraDoBuild, coletaParada, feedsMetaForBuild, stampToDate, statNaFila } from "../lib/feeds";
 import { fmtDate, fmtDateTime, fmtInt } from "../lib/format";
 import { besideManifest, columnCount, manifestForBuild } from "../lib/manifest";
+import { linhaDosAlarmes, situacaoForBuild } from "../lib/situacao";
 
 export const GET: APIRoute = async () => {
-  const [m, feeds] = await Promise.all([manifestForBuild(MANIFEST_URL), feedsMetaForBuild(FEEDS_META_URL)]);
+  const [m, feeds, situacao] = await Promise.all([
+    manifestForBuild(MANIFEST_URL),
+    feedsMetaForBuild(FEEDS_META_URL),
+    situacaoForBuild(),
+  ]);
   const tables = Object.entries(m.tables)
     .map(
       ([name, t]) =>
@@ -43,7 +48,9 @@ export const GET: APIRoute = async () => {
 
 > ${TITLE}. ${DESCRIPTION} Projeto de Virtuaires, sem vínculo com a ANVISA; não substitui a consulta oficial em ${ANVISA_CONSULTAS_URL}.
 
-Páginas deste site: / (busca, as últimas mudanças de cada fonte, os quatro sites), /dados/ (todas as tabelas do manifest, com linhas e data da carga da ANVISA), /sobre/ (o que cada site faz, o que fica de fora, perguntas frequentes).
+Páginas deste site: / (busca, as últimas mudanças de cada fonte, os quatro sites), /dados/ (todas as tabelas do manifest, com linhas e data da carga da ANVISA), /situacao/ (alarmes abertos, a idade de cada fonte contra o seu limite, o que o portal e o contém carregam e o último resultado de cada workflow dos seis repositórios), /sobre/ (o que cada site faz, o que fica de fora, perguntas frequentes).
+
+${situacao.geradaEm} Alarmes: ${linhaDosAlarmes(situacao.alarmes, situacao.workflows.length)}.
 
 Respostas curtas: está liberado? busque no contém. Em que posição está? assine o feed da subfila em anvisa.feeds e filtre pelo processo. Quanto pode custar? a lista da CMED, por substância, em anvisa.feeds/cmed. Os valores são os que a ANVISA publica; os CSVs são convertidos para Parquet, e as entradas, saídas e mudanças são calculadas pelo anvisa.feeds.
 

@@ -5,9 +5,15 @@
 # Push and manual dispatch always publish. On a schedule the run publishes when the anvisa-api manifest's
 # build_id or the anvisa-feeds meta.json `date` moved against what the site was built from (/build.json), or
 # when the last crawl has become older than PARADA_HORAS and the published build does not say so yet
-# (`coleta_parada` in /build.json): the home names a stopped crawl only when it is rebuilt.
+# (`coleta_parada` in /build.json): the home names a stopped crawl only when it is rebuilt. Otherwise it
+# publishes when the status page (/situacao/) would say something else: `situacao` in the build.json of a build
+# made on this run (FRESH, built by pages.yml before this script) is one fingerprint per source (alarmes,
+# workflows, tabelas, feeds, ans, portal, contem), null for a source that build could not read. A part that
+# differs and is readable in both the live and the fresh build.json publishes; a part unreadable on either side
+# is ignored, so GitHub or a consumer being down does not publish. The parts leave out run ids, the dates of
+# green runs and the hub's own workflows, so a new green run does not publish.
 #
-# Inputs (environment): EVENT, MANIFEST, FEEDS_META, PUBLISHED; NOW (epoch seconds) only in tests.
+# Inputs (environment): EVENT, MANIFEST, FEEDS_META, PUBLISHED, FRESH; NOW (epoch seconds) only in tests.
 set -uo pipefail
 
 # The same as PARADA_HORAS in src/lib/feeds.ts (test/verify.test.ts checks that they match).
@@ -32,6 +38,7 @@ site=$(curl -fsS "$PUBLISHED?t=$now") || site=""
 site_build=$(jq -r .anvisa_build_id <<<"$site" 2>/dev/null) || site_build=""
 site_feeds=$(jq -r .feeds_date <<<"$site" 2>/dev/null) || site_feeds=""
 site_parada=$(jq -r .coleta_parada <<<"$site" 2>/dev/null) || site_parada=""
+site_situacao=$(jq -ec '.situacao | objects' <<<"$site" 2>/dev/null) || site_situacao=""
 echo "manifest: ${build:-?} / ${site_build:-?} · feeds: ${feeds:-?} / ${site_feeds:-?}"
 
 faltou=""
@@ -48,12 +55,36 @@ if [ "$build" != "$site_build" ] || [ "$feeds" != "$site_feeds" ]; then
   exit 0
 fi
 
-# same sources: publish only to say that the crawl stopped, once
+# same sources: publish once to say that the crawl stopped
 fim=$(date -d "$finished" +%s 2>/dev/null) || fim=""
 if [ -n "$fim" ] && [ $((now - fim)) -gt $((PARADA_HORAS * 3600)) ] && [ "$site_parada" != true ]; then
   echo "the anvisa-feeds crawl stopped (last one finished $finished); publishing so the site says so"
   echo "changed=true" >>"$out"
   exit 0
 fi
-echo "unchanged: build $build and feeds $feeds are current"
+
+# same sources: publish when the status page changed. No fresh build.json means this run's build failed: publish,
+# so the publish job builds again and its log shows the error (red) instead of a skipped run hiding it.
+fresh=$(jq -ec '.situacao | objects' "${FRESH:-/nonexistent}" 2>/dev/null) || fresh=""
+if [ -z "$fresh" ]; then
+  echo "could not read situacao from this run's build (${FRESH:-no FRESH}); publishing, so the build runs again and its log says why"
+  echo "changed=true" >>"$out"
+  exit 0
+fi
+if [ -z "$site_situacao" ]; then
+  echo "the published /build.json has no situacao yet; publishing once"
+  echo "changed=true" >>"$out"
+  exit 0
+fi
+# the parts readable on both sides that differ
+mudou=$(jq -nr --argjson antes "$site_situacao" --argjson agora "$fresh" \
+  '[$agora | to_entries[] | select(.value != null and ($antes[.key] // null) != null and $antes[.key] != .value) | .key] | join(", ")')
+if [ -n "$mudou" ]; then
+  echo "the status page changed ($mudou); publishing"
+  echo "changed=true" >>"$out"
+  exit 0
+fi
+ignoradas=$(jq -nr --argjson antes "$site_situacao" --argjson agora "$fresh" \
+  '[$agora | to_entries[] | select(.value == null or ($antes[.key] // null) == null) | .key] | join(", ")')
+echo "unchanged: build $build, feeds $feeds and the status page are current${ignoradas:+ (not compared, unreadable on one side: $ignoradas)}"
 echo "changed=false" >>"$out"

@@ -1,7 +1,8 @@
 # anvisa-hub
 
 A static Astro site at `https://anvisa.abelhaninja.de`: a home (search box to contém, what moved today, four
-cards), `/dados/` (every table of the manifest) and `/sobre/`, with numbers read at build time. `README.md` explains the sources and the rebuild schedule; a
+cards), `/dados/` (every table of the manifest), `/situacao/` (the status page of the six health repos) and
+`/sobre/`, with numbers read at build time. `README.md` explains the sources and the rebuild schedule; a
 git-ignored `NOTES.local.md` holds pending items when present.
 
 ## Facts to keep straight
@@ -15,6 +16,24 @@ git-ignored `NOTES.local.md` holds pending items when present.
   busiest subfilas) and `cmed` (the price list's month, counts, `destaques`). A change there needs a
   follow-up in `src/lib/feeds.ts` and `test/fixtures/meta.json`. `schema_version` (absent before 2026-11,
   then 1) is checked there: another value fails the build until the contract change is read.
+- `/situacao/` is the status page of the six health repos (`src/lib/situacao.ts`, pure functions; readers in
+  `ans.ts`, `consumidores.ts`, `github.ts`, all through `fetch-json.ts`). Besides the manifest and the feeds
+  `meta.json` it reads the ans-feeds `meta.json` (contract in ans-feeds `src/ans_feeds/dados_schema.md`,
+  `schema_version` absent or 1), the portal's and contém's `/build.json` and the GitHub API (runs and open
+  `alerta` issues of each repo, two GETs per repo). The token never reaches node or pnpm: in CI
+  `scripts/github-data.sh` reads the API with curl in its own step (the only step with `GITHUB_TOKEN`; the jobs
+  have `actions: read` and `issues: read`) and the build reads its file through `GITHUB_DATA`; locally the build
+  asks the API itself, anonymously. Each of these is optional: one that
+  cannot be read or parsed makes its card say so and never fails the build. The workflows shown and the limits
+  applied are in `config.ts` (`WORKFLOWS`, `LIMITES`); the tables' and the CMED list's limits are the manifest's
+  `max_age_days`, the ANS ones are copied from ans-feeds `feeds.yml` with the day they were checked: a change
+  there means a change in `LIMITES`.
+- `/build.json` carries `situacao`, one short hash per source of what the status page says (alarm numbers,
+  each workflow's last conclusion except the hub's own, the producers' dates and every verdict; no run ids, run
+  dates or day counts), null for a source that build could not read. On a schedule the `verify` job builds first
+  and publishes when a part readable on both sides differs from the live one (`scripts/verify.sh`).
+- Dates: `src/lib/format.ts` shows a timestamp without an offset (ANVISA's `loaded_at`) as written and one with an
+  offset in Brasília, so a UTC runner does not print the day before.
 - The three questions (está liberado? em que posição? quanto pode custar?) are the only recurring
   phrasing. The writing rules are in "Public text and data on a page" below.
 - `public/og.png` is rendered by `pnpm og` (`scripts/og.mjs`, sharp from astro's pnpm folder) and committed;

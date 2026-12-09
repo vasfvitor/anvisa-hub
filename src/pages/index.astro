@@ -28,9 +28,12 @@ import {
 } from "../lib/feeds";
 import { fmtDate, fmtDateTime, fmtInt, fmtMoney, fmtPct } from "../lib/format";
 import { besideManifest, cargaStat, manifestForBuild, tableStat } from "../lib/manifest";
+import { linhaDosAlarmes, situacaoForBuild } from "../lib/situacao";
 
 const manifest = await manifestForBuild(MANIFEST_URL);
 const feeds = await feedsMetaForBuild(FEEDS_META_URL);
+// the open alarm issues of the six repos, read for the status page
+const situacao = await situacaoForBuild();
 
 const tables = manifest.tables;
 const cmed = feeds?.cmed;
@@ -105,6 +108,9 @@ const structured = [
     <a href={`${FEEDS_URL}index.html#filas`}>Fila pelo nome</a>
     <a href={`${CONTEM_URL}empresas/`}>Empresas de A a Z</a>
   </nav>
+  <p class="nota">
+    <a href="/situacao/">Situação das fontes</a>: {linhaDosAlarmes(situacao.alarmes, situacao.workflows.length)}.
+  </p>
 
   <h2>Últimas mudanças</h2>
   <section class="hoje" aria-label="Últimas mudanças de cada fonte">
