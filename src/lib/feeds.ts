@@ -207,6 +207,18 @@ export function comparacaoFila(f: Pick<Mover, "base">, n: Pick<Novidades, "base"
   return f.base !== undefined && f.base !== n.base ? `contra a coleta de ${fmtDate(f.base)}` : null;
 }
 
+/** What the home prints for a CMED highlight whose row in the CMED file has no product name. */
+export const PRODUTO_SEM_NOME = "produto sem nome no arquivo da CMED";
+
+/**
+ * The name the home shows for one CMED highlight: the file's product name (`doArquivo`, marked `data-dado` on the
+ * page), or the sentence above when it is null or blank, so the link or span is never empty.
+ */
+export function nomeDoDestaque(h: Pick<Highlight, "produto">): { texto: string; doArquivo: boolean } {
+  const nome = h.produto?.trim();
+  return nome ? { texto: nome, doArquivo: true } : { texto: PRODUTO_SEM_NOME, doArquivo: false };
+}
+
 /** "20261009" → "2026-10-09", so the formatters treat it as a calendar day. */
 export const stampToDate = (stamp: string): string => `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}`;
 

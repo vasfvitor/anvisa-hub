@@ -22,6 +22,7 @@ import {
   comparacaoFila,
   comparacaoNovidades,
   feedsMetaForBuild,
+  nomeDoDestaque,
   stampToDate,
   statNaFila,
 } from "../lib/feeds";
@@ -157,24 +158,28 @@ const structured = [
             saíram
           </p>
           <ul class="mov">
-            {[...altas.slice(0, 3), ...baixas.slice(0, 3)].map((h) => (
-              <li>
-                <span class="t">
-                  {h.pagina ? (
-                    <a href={h.pagina} data-dado>
-                      {h.produto}
-                    </a>
-                  ) : (
-                    <span data-dado>{h.produto}</span>
-                  )}
-                  <small data-dado>{h.apresentacao}</small>
-                </span>
-                <span class={`n ${h.variacao! > 0 ? "up" : "down"}`}>
-                  {fmtPct(h.variacao!)}
-                  <small>{fmtMoney(h.pf_para)}</small>
-                </span>
-              </li>
-            ))}
+            {[...altas.slice(0, 3), ...baixas.slice(0, 3)].map((h) => {
+              // a row with no product name shows a sentence of ours, which is not marked data-dado
+              const nome = nomeDoDestaque(h);
+              return (
+                <li>
+                  <span class="t">
+                    {h.pagina ? (
+                      <a href={h.pagina} data-dado={nome.doArquivo || undefined}>
+                        {nome.texto}
+                      </a>
+                    ) : (
+                      <span data-dado={nome.doArquivo || undefined}>{nome.texto}</span>
+                    )}
+                    <small data-dado>{h.apresentacao}</small>
+                  </span>
+                  <span class={`n ${h.variacao! > 0 ? "up" : "down"}`}>
+                    {fmtPct(h.variacao!)}
+                    <small>{fmtMoney(h.pf_para)}</small>
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </>
       ) : cmed ? (

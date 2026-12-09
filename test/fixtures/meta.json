@@ -57,6 +57,16 @@
           "pf_para": 3200,
           "variacao": -5.5,
           "pagina": "https://anvisa.feeds.abelhaninja.de/cmed/substancia/aceclofenaco.html"
+        },
+        {
+          "produto": null,
+          "apresentacao": "500 MG COM CT BL AL PLAS INC X 20",
+          "substancia": "DIPIRONA MONOIDRATADA",
+          "laboratorio": "LAB SEM NOME",
+          "pf_de": 1000,
+          "pf_para": 950,
+          "variacao": -5.0,
+          "pagina": "https://anvisa.feeds.abelhaninja.de/cmed/substancia/dipirona-monoidratada.html"
         }
       ],
       "entradas": [

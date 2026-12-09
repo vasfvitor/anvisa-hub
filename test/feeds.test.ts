@@ -5,7 +5,9 @@ import {
   comparacaoFila,
   comparacaoNovidades,
   fetchFeedsMeta,
+  nomeDoDestaque,
   parseFeedsMeta,
+  PRODUTO_SEM_NOME,
   stampToDate,
   statNaFila,
 } from "../src/lib/feeds";
@@ -56,6 +58,14 @@ describe("feeds meta", () => {
     expect(() => parseFeedsMeta(comNovidades({ filas: [{ nome: "x" }] }))).toThrow(/novidades filas/);
     expect(() => parseFeedsMeta(comNovidades({ sairam: undefined }))).toThrow(/bad novidades/);
     expect(parseFeedsMeta({ ...f, novidades: undefined }).novidades).toBeUndefined();
+  });
+  it("names a CMED highlight with no product name in words, never as an empty link", () => {
+    const semNome = parseFeedsMeta(fixture).cmed!.destaques!.baixas.find((h) => h.produto === null)!;
+    expect(semNome.pagina).toMatch(/^https:/); // still linked where it linked
+    expect(nomeDoDestaque(semNome)).toEqual({ texto: PRODUTO_SEM_NOME, doArquivo: false });
+    expect(nomeDoDestaque({ produto: "  " })).toEqual({ texto: PRODUTO_SEM_NOME, doArquivo: false });
+    expect(nomeDoDestaque({ produto: "PROFLAM" })).toEqual({ texto: "PROFLAM", doArquivo: true });
+    expect(PRODUTO_SEM_NOME).toBe("produto sem nome no arquivo da CMED");
   });
   it("reads the base collection of the day's entries and exits, optional, and rejects a bad one", () => {
     const f = fixture as Record<string, unknown> & { novidades: Record<string, unknown> };
