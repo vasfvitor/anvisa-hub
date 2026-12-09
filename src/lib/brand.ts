@@ -5,7 +5,7 @@ export const NAME = "anvisa.abelhaninja.de";
 export const TITLE = "ANVISA em dados abertos";
 
 export const DESCRIPTION =
-  "Produtos regularizados, filas de análise, preços da CMED e as tabelas em Parquet. Dados públicos da ANVISA, com a data de cada coleta.";
+  "Busca de produtos regularizados, filas de análise, preços máximos da CMED e os CSVs da ANVISA convertidos para Parquet.";
 
 // the footer follows it with the link to the official consultation
 export const DISCLAIMER = "Sem vínculo com a ANVISA ou a CMED.";
