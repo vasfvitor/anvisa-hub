@@ -324,20 +324,40 @@ describe("situacao", () => {
 
   it("fingerprints each part apart: a new alarm, a conclusion or a date changes its part, a new green run none", () => {
     const base = situacaoPartes(situacao(fontes()));
-    expect(Object.keys(base)).toEqual(["alarmes", "workflows", "tabelas", "feeds", "ans", "portal", "contem"]);
+    const repos = ["ans-feeds", "anvisa-api", "anvisa-dash", "anvisa-feeds", "anvisa-hub", "portal-saude"];
+    expect(Object.keys(base)).toEqual(
+      [
+        ...repos.flatMap((r) => [`alarmes.${r}`, `workflows.${r}`]),
+        "tabelas",
+        "feeds",
+        "ans",
+        "portal",
+        "contem",
+      ].sort(),
+    );
     expect(Object.values(base).every((v) => v !== null && /^[0-9a-f]{10}$/.test(v))).toBe(true);
     const partes = (over: Partial<Fontes>) => situacaoPartes(situacao(fontes(over)));
     const mudaram = (over: Partial<Fontes>) => {
       const p = partes(over);
-      return (Object.keys(p) as (keyof typeof p)[]).filter((k) => p[k] !== base[k]);
+      return Object.keys(p).filter((k) => p[k] !== base[k]);
     };
     const outroVerde = github({
       "anvisa-api": { runs: ok([run({ html_url: "https://x/2", created_at: "2026-12-09T15:00:00Z" })]) },
     });
     expect(mudaram({ github: outroVerde })).toEqual([]);
-    expect(mudaram({ github: github({ "anvisa-api": { runs: ok([run({ conclusion: "failure" })]) } }) })).toEqual([
-      "workflows",
-    ]);
+    expect(
+      mudaram({
+        github: github({
+          "anvisa-api": { runs: ok([run({ path: ".github/workflows/dados.yml", conclusion: "failure" })]) },
+        }),
+      }),
+    ).toEqual(["workflows.anvisa-api"]);
+    // a configured workflow with no run left in the window, or one not configured, changes nothing while green
+    expect(mudaram({ github: github({ "anvisa-api": { runs: ok([]) } }) })).toEqual([]);
+    const naoConfigurado = github({
+      "anvisa-api": { runs: ok([run({}), run({ path: ".github/workflows/codeql.yml", conclusion: "failure" })]) },
+    });
+    expect(mudaram({ github: naoConfigurado })).toEqual([]);
     // the hub's own publishing and keepalive are on the page, not in the fingerprint
     const hubVermelho = github({
       "anvisa-hub": {
@@ -349,7 +369,7 @@ describe("situacao", () => {
     });
     expect(mudaram({ github: hubVermelho })).toEqual([]);
     expect(mudaram({ github: github({ "ans-feeds": { issues: ok([issue(9, "2026-12-09T10:00:00Z")]) } }) })).toEqual([
-      "alarmes",
+      "alarmes.ans-feeds",
     ]);
     expect(mudaram({ ans: ok({ ...ans, date: "2026-12-09" }) })).toEqual(["ans"]);
     expect(mudaram({ agora: new Date(AGORA.getTime() + 3_600_000) })).toEqual([]);
@@ -358,7 +378,10 @@ describe("situacao", () => {
   it("gives null for the parts of a source this build could not read", () => {
     const semGithub = github({ "anvisa-dash": { runs: falhou<Run[]>(), issues: falhou<Issue[]>() } });
     const p = situacaoPartes(situacao(fontes({ github: semGithub, feeds: null, contem: falhou() })));
-    expect(p).toMatchObject({ alarmes: null, workflows: null, feeds: null, contem: null });
+    expect(p).toMatchObject({ "alarmes.anvisa-dash": null, "workflows.anvisa-dash": null, feeds: null, contem: null });
+    // the other repos keep their parts: one failed read does not hide a change elsewhere
+    expect(p["workflows.anvisa-api"]).not.toBeNull();
+    expect(p["alarmes.anvisa-api"]).not.toBeNull();
     expect(p.tabelas).not.toBeNull();
     expect(p.ans).not.toBeNull();
   });

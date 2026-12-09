@@ -71,8 +71,18 @@ function rodar({ event = "schedule", manifest, feeds, site, fresh = { situacao: 
 const manifest = { build_id: "B1" };
 const emDia = { date: "2026-11-25", finished: horasAntes(3) };
 const parada = { date: "2026-11-23", finished: horasAntes(PARADA_HORAS + 1) };
-/** `situacao` as build.json carries it: one fingerprint per source, null for one not read */
-const PARTES = { alarmes: "a1", workflows: "w1", tabelas: "t1", feeds: "f1", ans: "n1", portal: "p1", contem: "c1" };
+/** `situacao` as build.json carries it: one fingerprint per source (GitHub's per repo), null for one not read */
+const PARTES = {
+  "alarmes.anvisa-api": "a1",
+  "alarmes.portal-saude": "a1",
+  "workflows.anvisa-api": "w1",
+  "workflows.portal-saude": "w1",
+  tabelas: "t1",
+  feeds: "f1",
+  ans: "n1",
+  portal: "p1",
+  contem: "c1",
+};
 const site = (
   feeds: { date: string },
   coleta_parada?: boolean | null,
@@ -146,18 +156,21 @@ describe("verify.sh", () => {
       manifest,
       feeds: emDia,
       site: site(emDia, false),
-      fresh: { situacao: { ...PARTES, alarmes: "a2" } },
+      fresh: { situacao: { ...PARTES, "alarmes.anvisa-api": "a2" } },
     });
     expect(r.changed).toBe("true");
-    expect(r.saida).toContain("the status page changed (alarmes); publishing");
+    expect(r.saida).toContain("the status page changed (alarmes.anvisa-api); publishing");
   });
 
   it("ignores a part that one of the two builds could not read", () => {
-    // GitHub unreadable in this run's build: its parts are null and its other parts are the same
-    const semGithub = { situacao: { ...PARTES, alarmes: null, workflows: null } };
-    const r = rodar({ manifest, feeds: emDia, site: site(emDia, false), fresh: semGithub });
+    // one repo unreadable on GitHub in this run's build: its parts are null and the others are the same
+    const semPortal = { situacao: { ...PARTES, "alarmes.portal-saude": null, "workflows.portal-saude": null } };
+    const r = rodar({ manifest, feeds: emDia, site: site(emDia, false), fresh: semPortal });
     expect(r.changed).toBe("false");
-    expect(r.saida).toContain("not compared, unreadable on one side: alarmes, workflows");
+    expect(r.saida).toContain("not compared, unreadable on one side: alarmes.portal-saude, workflows.portal-saude");
+    // ... while another repo's part still publishes when it changed
+    const outroMudou = { situacao: { ...semPortal.situacao, "workflows.anvisa-api": "w2" } };
+    expect(rodar({ manifest, feeds: emDia, site: site(emDia, false), fresh: outroMudou }).changed).toBe("true");
     // the live one could not read the portal: a new portal part is no reason either
     const vivo = site(emDia, false, { ...PARTES, portal: null });
     const fresco = { situacao: { ...PARTES, portal: "p2" } };
@@ -170,15 +183,24 @@ describe("verify.sh", () => {
     expect(r.saida).toContain("the published /build.json has no situacao yet; publishing once");
   });
 
-  it("publishes when this run's build failed, so the publish job shows the error", () => {
-    const r = rodar({ manifest, feeds: emDia, site: site(emDia, false), fresh: null });
+  it("publishes when the published build.json lacks a part this run's build has", () => {
+    const semTabelas: Record<string, string> = { ...PARTES };
+    delete semTabelas.tabelas;
+    const r = rodar({ manifest, feeds: emDia, site: site(emDia, false, semTabelas) });
     expect(r.changed).toBe("true");
-    expect(r.saida).toContain("could not read situacao from this run's build");
+    expect(r.saida).toContain("the status page changed (tabelas); publishing");
+  });
+
+  it("warns and does not publish when this run's build failed, so a broken build does not publish on every cron", () => {
+    const r = rodar({ manifest, feeds: emDia, site: site(emDia, false), fresh: null });
+    expect(r.changed).toBe("false");
+    expect(r.saida).toContain("::warning::could not read situacao from this run's build");
   });
 
   it("keeps the unreadable-source rule before the status page: no publish, whatever the build says", () => {
     expect(
-      rodar({ feeds: emDia, site: site(emDia, false), fresh: { situacao: { ...PARTES, alarmes: "a2" } } }).changed,
+      rodar({ feeds: emDia, site: site(emDia, false), fresh: { situacao: { ...PARTES, "alarmes.anvisa-api": "a2" } } })
+        .changed,
     ).toBe("false");
   });
 });

@@ -42,7 +42,8 @@ jobs:
           persist-credentials: false # this job pushes nothing
 
       # on a schedule, a build of this run gives the status page's `situacao` (dist/build.json) for verify.sh to
-      # compare with the published one; a failed build does not stop the job, verify.sh says so and publishes
+      # compare with the published one; a failed install or build does not stop the job: verify.sh warns and skips
+      # that comparison
       - if: github.event_name == 'schedule'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
@@ -54,6 +55,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - if: github.event_name == 'schedule'
+        continue-on-error: true # a failed install leaves no build: verify.sh warns and compares the sources only
         run: pnpm install --frozen-lockfile
 
       # the token stays in this step: curl writes the runs and alarm issues to a file the build reads

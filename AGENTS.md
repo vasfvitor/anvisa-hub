@@ -28,10 +28,12 @@ git-ignored `NOTES.local.md` holds pending items when present.
   applied are in `config.ts` (`WORKFLOWS`, `LIMITES`); the tables' and the CMED list's limits are the manifest's
   `max_age_days`, the ANS ones are copied from ans-feeds `feeds.yml` with the day they were checked: a change
   there means a change in `LIMITES`.
-- `/build.json` carries `situacao`, one short hash per source of what the status page says (alarm numbers,
-  each workflow's last conclusion except the hub's own, the producers' dates and every verdict; no run ids, run
-  dates or day counts), null for a source that build could not read. On a schedule the `verify` job builds first
-  and publishes when a part readable on both sides differs from the live one (`scripts/verify.sh`).
+- `/build.json` carries `situacao`, one short hash per source of what the status page says: `tabelas`, `feeds`,
+  `ans`, `portal`, `contem`, and per repo `alarmes.<repo>` (open alarm numbers) and `workflows.<repo>` (only the
+  configured workflows whose last run was not green, the hub's own excluded); no run ids, run dates or day
+  counts; null for a source that build could not read. On a schedule the `verify` job builds first and publishes
+  when a part readable on both sides differs, or the live one lacks it (`scripts/verify.sh`); no fresh build (a
+  failed install or build) is a warning and no publish.
 - Dates: `src/lib/format.ts` shows a timestamp without an offset (ANVISA's `loaded_at`) as written and one with an
   offset in Brasília, so a UTC runner does not print the day before.
 - The three questions (está liberado? em que posição? quanto pode custar?) are the only recurring

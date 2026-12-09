@@ -609,8 +609,11 @@ export function workflows(github: RepoGithub[]): RepoWorkflows[] {
 
 // ---- the whole page
 
-const PARTES = ["alarmes", "workflows", "tabelas", "feeds", "ans", "portal", "contem"] as const;
-export type ParteSituacao = (typeof PARTES)[number];
+/** one part per source, and the GitHub ones per repo (`alarmes.<repo>`, `workflows.<repo>`), so a repo whose
+ * read failed does not hide a change in another */
+export type ParteSituacao = string;
+/** a conclusion that is news: anything but a green or skipped run */
+const RUIM = (c: string | null): c is string => c !== null && c !== "success" && c !== "skipped";
 /** anvisa-hub's own workflows, shown on the page but not part of `situacao` */
 const PROPRIOS = new Set(["pages.yml", "keepalive.yml"]);
 
@@ -623,19 +626,32 @@ export function situacao(f: Fontes): Situacao {
   const a = alarmes(f.github);
   const w = workflows(f.github);
   const niveis = (c: Cartao) => c.linhas.map((l) => l.nivel).join("");
-  // what a scheduled run republishes for (scripts/verify.sh), one part per source: the open alarms, each workflow's
-  // last conclusion, the producers' and consumers' dates and every verdict of the page; never a run id, a run's date
-  // or a day count. A source not read in this build gives null, which verify.sh ignores. The hub's own workflows are
-  // left out: its publishing run would otherwise publish again to show itself.
-  const chave: Record<ParteSituacao, unknown> = {
-    alarmes: a.naoLidos.length ? null : a.abertos.map((x) => `${x.repo}#${String(x.numero)}`),
-    workflows: w.some((r) => r.falha)
+  // what a scheduled run republishes for (scripts/verify.sh): per repo, the open alarms and the configured workflows
+  // whose last run was not green (a new green run, the order of runs, or a run leaving the window of the last 100
+  // does not change it; a red one does); the producers' and consumers' dates and every verdict of the page; never a
+  // run id, a run's date or a day count. A source not read in this build gives null, which verify.sh ignores. The
+  // hub's own workflows are left out: its publishing run would otherwise publish again to show itself.
+  const naoLidos = new Set(a.naoLidos.map((x) => x.repo));
+  const chave: Record<ParteSituacao, unknown> = {};
+  for (const repo of Object.keys(WORKFLOWS)) {
+    chave[`alarmes.${repo}`] = naoLidos.has(repo)
       ? null
-      : w.flatMap((r) =>
-          r.linhas
-            .filter((l) => !(r.repo === "anvisa-hub" && PROPRIOS.has(l.arquivo)))
-            .map((l) => `${r.repo}/${l.arquivo}=${l.conclusao ?? "-"}`),
-        ),
+      : a.abertos
+          .filter((x) => x.repo === repo)
+          .map((x) => x.numero)
+          .sort((x, y) => x - y);
+    const r = w.find((x) => x.repo === repo);
+    const config: Record<string, string> = (WORKFLOWS as Record<string, Record<string, string>>)[repo] ?? {};
+    chave[`workflows.${repo}`] =
+      !r || r.falha
+        ? null
+        : r.linhas
+            .filter((l) => l.arquivo in config && !(repo === "anvisa-hub" && PROPRIOS.has(l.arquivo)))
+            .filter((l) => RUIM(l.conclusao))
+            .map((l) => `${l.arquivo}=${l.conclusao ?? ""}`)
+            .sort();
+  }
+  Object.assign(chave, {
     tabelas: tabelas.grupos.flatMap((g) => g.tabelas.map((t) => `${t.nome}=${t.estado}${t.falha ? "!" : ""}`)),
     feeds: f.feeds && {
       date: f.feeds.date,
@@ -653,7 +669,7 @@ export function situacao(f: Fontes): Situacao {
       : null,
     portal: f.portal.ok ? { ...f.portal.valor, niveis: niveis(portal) } : null,
     contem: f.contem.ok ? f.contem.valor.build_id : null,
-  };
+  });
   return {
     agora: f.agora.toISOString(),
     geradaEm: geradaEm(f.agora),
@@ -670,8 +686,8 @@ export function situacao(f: Fontes): Situacao {
  * read. scripts/verify.sh publishes when a part readable in both the live and the fresh build.json differs.
  */
 export function situacaoPartes(s: Pick<Situacao, "chave">): Record<ParteSituacao, string | null> {
-  const partes = {} as Record<ParteSituacao, string | null>;
-  for (const parte of PARTES) {
+  const partes: Record<ParteSituacao, string | null> = {};
+  for (const parte of Object.keys(s.chave).sort()) {
     const v = s.chave[parte];
     partes[parte] =
       v === null || v === undefined ? null : createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 10);

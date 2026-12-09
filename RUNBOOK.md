@@ -191,13 +191,16 @@ anvisa-feeds com `/build.json` do site. Publica quando um deles mudou. Publica t
 coleta do anvisa-feeds terminou há mais de 36 horas e o `/build.json` ainda não tem `"coleta_parada": true`:
 é esse build que faz o início dizer que a coleta está parada. O log diz
 `the anvisa-feeds crawl stopped (last one finished <data>); publishing so the site says so`. Publica ainda
-quando a página de situação mudaria. O `situacao` do `/build.json` tem uma parte por fonte (`alarmes`,
-`workflows`, `tabelas`, `feeds`, `ans`, `portal`, `contem`), nula quando aquele build não conseguiu ler a
-fonte. Publica quando uma parte lida nos dois, no publicado e no build que o `verify` acabou de gerar, é
-diferente (um alarme abriu ou fechou, um workflow mudou de resultado, uma fonte mudou de data, um limite foi
-passado). O log diz `the status page changed (<partes>); publishing`. Uma parte nula de um dos lados não conta:
-o GitHub, o ans-feeds, o portal ou o contém fora do ar não publicam. Um run verde novo, sozinho, não publica, e
-os workflows do próprio hub (`Publish site`, `keepalive`) ficam fora da conta, embora apareçam na página. Um
+quando a página de situação mudaria. O `situacao` do `/build.json` tem uma parte por fonte (`tabelas`, `feeds`,
+`ans`, `portal`, `contem`) e, para cada um dos seis repos, `alarmes.<repo>` e `workflows.<repo>`; uma parte é
+nula quando aquele build não conseguiu ler a fonte. Publica quando uma parte lida nos dois, no publicado e no
+build que o `verify` acabou de gerar, é diferente (um alarme abriu ou fechou, um workflow ficou vermelho ou
+voltou ao verde, uma fonte mudou de data, um limite foi passado), e quando o publicado ainda não tem a parte.
+O log diz `the status page changed (<partes>); publishing`. Uma parte nula de um dos lados não conta: o GitHub
+(num repo ou em todos), o ans-feeds, o portal ou o contém fora do ar não publicam, e um repo que não abriu não
+esconde a mudança de outro. A parte `workflows.<repo>` guarda só os workflows configurados cuja última execução
+não foi verde: um run verde novo, a ordem dos runs ou um run que saiu dos 100 mais recentes não publicam. Os
+workflows do próprio hub (`Publish site`, `keepalive`) ficam fora da conta, embora apareçam na página. Um
 `/build.json` publicado ainda sem `situacao` publica uma vez:
 `the published /build.json has no situacao yet; publishing once`. Fora isso, não publica, e o log diz
 `unchanged: build <id>, feeds <data> and the status page are current`, seguido de
@@ -242,14 +245,16 @@ com o número de alarmes abertos e o link para ela.
 
 ### Build do verify falhou
 
-- **Onde aparece:** job `verify`, passo `Build, for the status page's situacao`, marcado em vermelho, com o job
-  verde (o passo tem `continue-on-error`).
+- **Onde aparece:** job `verify`, passo `Build, for the status page's situacao` (ou o `pnpm install` antes
+  dele) marcado em vermelho, com o job verde (os dois passos têm `continue-on-error`), e um aviso amarelo.
 - **Mensagem do verify:**
-  `could not read situacao from this run's build (dist/build.json); publishing, so the build runs again and its log says why`.
-- **O que quer dizer:** o build de um horário fixo falhou depois de o manifest e o `meta.json` do feeds abrirem.
-  O `verify` publica para que o job `publish` gere de novo: se falhar lá também, o run fica vermelho e o log do
-  passo Build diz o motivo (ver as entradas abaixo). O site anterior continua no ar.
-- **Agir ou esperar:** ler o erro no passo Build do `publish` e procurar a entrada aqui.
+  `::warning::could not read situacao from this run's build (<arquivo>); the status page was not compared, see the Build step's log`.
+- **O que quer dizer:** o build de um horário fixo falhou, ou a instalação dos pacotes. O `verify` não compara a
+  página de situação e não publica por causa dela, para não publicar e falhar a cada horário. Uma fonte que
+  mudou (manifest, feeds, coleta parada) ainda publica, e aí o erro, se continuar, aparece em vermelho no job
+  `publish`. O site anterior continua no ar.
+- **Agir ou esperar:** ler o log do passo Build do `verify`. Se for o registro do npm fora do ar, esperar o
+  próximo horário; se for erro do build, procurar a entrada aqui e corrigir.
 
 ### anvisa-api fora do ar
 
